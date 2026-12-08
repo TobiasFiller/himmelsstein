@@ -14,6 +14,7 @@ import net.tobiasfiller.himmelsstein.core.registry.ModCreativeTabs;
 import net.tobiasfiller.himmelsstein.core.registry.ModDataComponents;
 import net.tobiasfiller.himmelsstein.core.registry.ModDataMaps;
 import net.tobiasfiller.himmelsstein.core.registry.ModItems;
+import net.tobiasfiller.himmelsstein.core.registry.ModLootModifiers;
 import net.tobiasfiller.himmelsstein.core.registry.ModMenuTypes;
 import net.tobiasfiller.himmelsstein.network.UpgradeNetwork;
 
@@ -29,6 +30,7 @@ public class Himmelsstein {
         ModBlockEntities.BLOCK_ENTITIES.register(modEventBus);
         ModMenuTypes.MENUS.register(modEventBus);
         ModCreativeTabs.TABS.register(modEventBus);
+        ModLootModifiers.SERIALIZERS.register(modEventBus);
 
         modEventBus.addListener(ModDataMaps::register);
         modEventBus.addListener(UpgradeNetwork::register);

@@ -1,0 +1,7 @@
+{
+  "type": "himmelsstein:protection_rune_chest",
+  "conditions": [],
+  "dimension": "minecraft:the_nether",
+  "table": "himmelsstein:chests/protection_runes_nether",
+  "path_prefixes": ["chests/"]
+}

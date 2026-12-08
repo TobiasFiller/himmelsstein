@@ -1,0 +1,7 @@
+{
+  "type": "himmelsstein:protection_rune_chest",
+  "conditions": [],
+  "dimension": "minecraft:overworld",
+  "table": "himmelsstein:chests/protection_runes_overworld",
+  "path_prefixes": ["chests/"]
+}
