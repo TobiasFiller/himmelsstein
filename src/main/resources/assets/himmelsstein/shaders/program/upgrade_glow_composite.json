@@ -11,6 +11,7 @@
         { "name": "DiffuseSampler" },
         { "name": "WideSampler" },
         { "name": "MistSampler" },
+        { "name": "ItemMistSampler" },
         { "name": "WorldDepth" },
         { "name": "ScreenDepth" }
     ],

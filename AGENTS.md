@@ -46,15 +46,15 @@ scaffolding and may be replaced as the real feature set lands.
 Feature design and concept work does **not** live in this repo. It lives in the "Zweiter-Kopf"
 Obsidian vault at:
 
-`C:\Users\tfill\Documents\Zweiter-Kopf\Minecraft Stuff\Himmelsstein`
+`C:\Users\tfill\Documents\Zweiter-Kopf\Kreatives\Minecraft Stuff\Himmelsstein`
 
 Consult this note before designing or implementing a feature, so the code matches the intended
 design. Read-only by default — do not modify the vault unless explicitly asked.
 
-- [Himmelsstein](<C:/Users/tfill/Documents/Zweiter-Kopf/Minecraft Stuff/Himmelsstein/0 Himmelsstein.md>)
+- [Himmelsstein](<C:/Users/tfill/Documents/Zweiter-Kopf/Kreatives/Minecraft Stuff/Himmelsstein/0 Himmelsstein.md>)
   — concept note: upgrade system, stones (Himmelstein, Kraftstein, Glücksstein), protection runes,
   upgrade chance tables, and inspiration/sources
-- [Offene Punkte](<C:/Users/tfill/Documents/Zweiter-Kopf/Minecraft Stuff/Himmelsstein/2 Offene Punkte.md>)
+- [Offene Punkte](<C:/Users/tfill/Documents/Zweiter-Kopf/Kreatives/Minecraft Stuff/Himmelsstein/2 Offene Punkte.md>)
   — collection of design questions that are deliberately still undecided
 
 Design questions the human does not want to decide right now go **into `2 Offene Punkte.md`**, not

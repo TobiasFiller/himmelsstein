@@ -22,6 +22,9 @@ final class UpgradeEffectBuffers {
     static final int BOLT = 2;
     private static final int LAYERS = 3;
 
+    /** The same RenderType is used by both world and first-person effects, so batching must separate them. */
+    private record Key(RenderType type, boolean hand, int layer) {}
+
     private static final class Entry {
         private final RenderType type;
         private final boolean hand;
@@ -37,10 +40,11 @@ final class UpgradeEffectBuffers {
         }
     }
 
-    private final Map<RenderType, Entry> entries = new LinkedHashMap<>();
+    private final Map<Key, Entry> entries = new LinkedHashMap<>();
 
     VertexConsumer get(RenderType type, boolean hand, int layer) {
-        Entry entry = entries.computeIfAbsent(type, key -> new Entry(key, hand, layer));
+        Key key = new Key(type, hand, layer);
+        Entry entry = entries.computeIfAbsent(key, ignored -> new Entry(key.type(), key.hand(), key.layer()));
         if (entry.builder == null) {
             entry.builder = new BufferBuilder(entry.bytes, type.mode(), type.format());
         }

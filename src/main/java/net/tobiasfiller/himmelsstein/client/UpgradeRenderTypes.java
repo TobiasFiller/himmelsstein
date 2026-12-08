@@ -50,8 +50,8 @@ public final class UpgradeRenderTypes {
     private static ShaderInstance mistShader;
 
     /** Render types for baked item models (block atlas) within one phase. */
-    public record PhaseTypes(boolean hand, RenderType glow, RenderType wide, RenderType mist, RenderType boltGlow,
-            RenderType glint, RenderType bolt) {}
+    public record PhaseTypes(boolean hand, RenderType glow, RenderType wide, RenderType mist, RenderType itemMist,
+            RenderType boltGlow, RenderType glint, RenderType bolt) {}
 
     /** Render types for geometry of custom item renderers that use their own texture. */
     public record TexturedTypes(RenderType glow, RenderType wide, RenderType glint) {}
@@ -83,6 +83,15 @@ public final class UpgradeRenderTypes {
      */
     public static final RenderType GUI_GLINT = glint("glint_gui", InventoryMenu.BLOCK_ATLAS, GUI_GLINT_SCALE,
             RenderStateShard.NO_DEPTH_TEST);
+
+    /**
+     * Item cloud of the first-person hand. It is drawn without a depth test: the depth buffer the
+     * hand pass leaves behind contains only the held item (the level depth is cleared before it), so
+     * a test there would slice the cloud with the item's own surface instead of occluding it with
+     * terrain. Shader packs do not even write the hand depth, which is why the two paths differed.
+     */
+    public static final RenderType FIRST_PERSON_ITEM_MIST =
+            mist("item_first_person", true, RenderStateShard.NO_DEPTH_TEST, itemMistOutput(true));
 
     private static final Map<ResourceLocation, TexturedTypes> WORLD_TEXTURED = new HashMap<>();
     private static final Map<ResourceLocation, TexturedTypes> HAND_TEXTURED = new HashMap<>();
@@ -160,6 +169,7 @@ public final class UpgradeRenderTypes {
                 silhouette("glow_" + phase, InventoryMenu.BLOCK_ATLAS, offscreenDepth(hand), glowOutput(hand)),
                 silhouette("wide_" + phase, InventoryMenu.BLOCK_ATLAS, offscreenDepth(hand), wideOutput(hand)),
                 mist(phase, hand),
+                itemMist(phase, hand),
                 boltGlow,
                 glint("glint_" + phase, InventoryMenu.BLOCK_ATLAS, ATLAS_GLINT_SCALE,
                         RenderStateShard.LEQUAL_DEPTH_TEST),
@@ -171,22 +181,39 @@ public final class UpgradeRenderTypes {
      * instead of being flattened to a hard silhouette; the post chain blurs the result.
      */
     private static RenderType mist(String phase, boolean hand) {
-        return RenderType.create(name("mist_" + phase), DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS,
+        return mist(phase, hand, mistOutput(hand));
+    }
+
+    /** Same cloud, but in its own target so the item silhouette mask leaves it intact. */
+    private static RenderType itemMist(String phase, boolean hand) {
+        return mist("item_" + phase, hand, itemMistOutput(hand));
+    }
+
+    private static RenderType mist(String suffix, boolean hand, RenderStateShard.OutputStateShard output) {
+        return mist(suffix, hand, offscreenDepth(hand), output);
+    }
+
+    private static RenderType mist(String suffix, boolean hand,
+            RenderStateShard.DepthTestStateShard depthTest, RenderStateShard.OutputStateShard output) {
+        return RenderType.create(name("mist_" + suffix), DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS,
                 1536, false, false,
                 RenderType.CompositeState.builder()
                         .setShaderState(MIST_SHADER_STATE)
                         .setTextureState(new RenderStateShard.TextureStateShard(MIST_TEXTURE, true, false))
                         .setTransparencyState(RenderStateShard.NO_TRANSPARENCY)
-                        .setDepthTestState(offscreenDepth(hand))
+                        .setDepthTestState(depthTest)
                         .setCullState(RenderStateShard.NO_CULL)
                         .setWriteMaskState(RenderStateShard.COLOR_WRITE)
-                        .setOutputState(mistOutput(hand))
+                        .setOutputState(output)
                         .createCompositeState(false));
     }
 
-    /** World glow is tested against the copied world depth; first-person glow is never occluded. */
+    /**
+     * World-style depth for the effects so first-person looks like third person. The item cloud of
+     * the hand opts out via {@link #FIRST_PERSON_ITEM_MIST}.
+     */
     private static RenderStateShard.DepthTestStateShard offscreenDepth(boolean hand) {
-        return hand ? RenderStateShard.NO_DEPTH_TEST : RenderStateShard.LEQUAL_DEPTH_TEST;
+        return RenderStateShard.LEQUAL_DEPTH_TEST;
     }
 
     private static RenderStateShard.OutputStateShard glowOutput(boolean hand) {
@@ -199,6 +226,10 @@ public final class UpgradeRenderTypes {
 
     private static RenderStateShard.OutputStateShard mistOutput(boolean hand) {
         return output("mist_" + (hand ? "hand" : "world"), UpgradeGlowRenderer::mistTarget);
+    }
+
+    private static RenderStateShard.OutputStateShard itemMistOutput(boolean hand) {
+        return output("item_mist_" + (hand ? "hand" : "world"), UpgradeGlowRenderer::itemMistTarget);
     }
 
     private static RenderType silhouette(String suffix, ResourceLocation texture,

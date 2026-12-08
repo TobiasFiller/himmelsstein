@@ -6,24 +6,24 @@ package net.tobiasfiller.himmelsstein.core.utility;
  * <p>Pure math without client classes, so it can be covered by GameTests on the server.</p>
  */
 public final class UpgradeGlow {
-    public static final int LEVELS_PER_BAND = 5;
-
-    /** Wide outward light from +5, misty hand aura from +10 (peaks at +20), lightning from +15 / +20. */
-    public static final int WIDE_AURA_LEVEL = 5;
+    /** Wide outward light from +1, item mist from +5, hand aura from +10, lightning from +15 / +20. */
+    public static final int WIDE_AURA_LEVEL = 1;
+    public static final int ITEM_MIST_LEVEL = 5;
     public static final int HAND_AURA_LEVEL = 10;
     public static final int HAND_AURA_PEAK_LEVEL = 20;
     public static final int HANDLE_LIGHTNING_LEVEL = 15;
     public static final int BLADE_LIGHTNING_LEVEL = 20;
 
-    /** Colour anchors at the start of each band (+1, +6, +11, +16, +21, +26); levels in between blend. */
-    private static final int[] ANCHOR_COLORS = {
-            0xFFFFFF, // +1:  WHITE
-            0xFFFF55, // +6:  YELLOW
-            0xFFAA00, // +11: GOLD (renders orange)
-            0xFF5555, // +16: RED
-            0xFF55FF, // +21: LIGHT_PURPLE
-            0xFFD700  // +26: gold, constant up to +30
-    };
+    /** Fixed band colour for +1..+6. */
+    public static final int COLOR_WHITE = 0xF8F8FF;
+    /** Fixed band colour for +7..+12. */
+    public static final int COLOR_BLUE = 0x5555FF;
+    /** Fixed band colour for +13..+18. */
+    public static final int COLOR_VIOLET = 0xFF55FF;
+    /** Fixed band colour for +19..+24. */
+    public static final int COLOR_RED = 0xFF3333;
+    /** Fixed band colour for +25..+30. */
+    public static final int COLOR_GOLD = 0xFFD700;
 
     private static final float MIN_INTENSITY = 0.02F;
     private static final float MAX_INTENSITY = 0.20F;
@@ -32,18 +32,25 @@ public final class UpgradeGlow {
 
     private UpgradeGlow() {}
 
-    /** RGB colour (0xRRGGBB), blended linearly between the band anchors; 0 for +0. */
+    /** RGB colour (0xRRGGBB) for the fixed level band; 0 for +0. */
     public static int color(int level) {
         int clamped = UpgradeHelper.clampLevel(level);
         if (clamped <= 0) {
             return 0;
         }
-        int anchor = (clamped - 1) / LEVELS_PER_BAND;
-        if (anchor >= ANCHOR_COLORS.length - 1) {
-            return ANCHOR_COLORS[ANCHOR_COLORS.length - 1];
+        if (clamped <= 6) {
+            return COLOR_WHITE;
         }
-        float t = ((clamped - 1) % LEVELS_PER_BAND) / (float) LEVELS_PER_BAND;
-        return lerpColor(ANCHOR_COLORS[anchor], ANCHOR_COLORS[anchor + 1], t);
+        if (clamped <= 12) {
+            return COLOR_BLUE;
+        }
+        if (clamped <= 18) {
+            return COLOR_VIOLET;
+        }
+        if (clamped <= 24) {
+            return COLOR_RED;
+        }
+        return COLOR_GOLD;
     }
 
     /** Rises evenly from 2% at +1 to 20% at +15, then stays at 20%; 0 for +0. */
@@ -67,6 +74,10 @@ public final class UpgradeGlow {
 
     public static boolean hasWideAura(int level) {
         return UpgradeHelper.clampLevel(level) >= WIDE_AURA_LEVEL;
+    }
+
+    public static boolean hasItemMist(int level) {
+        return UpgradeHelper.clampLevel(level) >= ITEM_MIST_LEVEL;
     }
 
     public static boolean hasHandAura(int level) {
@@ -94,12 +105,5 @@ public final class UpgradeGlow {
 
     public static boolean hasBladeLightning(int level) {
         return UpgradeHelper.clampLevel(level) >= BLADE_LIGHTNING_LEVEL;
-    }
-
-    private static int lerpColor(int from, int to, float t) {
-        int red = Math.round((from >> 16 & 0xFF) + ((to >> 16 & 0xFF) - (from >> 16 & 0xFF)) * t);
-        int green = Math.round((from >> 8 & 0xFF) + ((to >> 8 & 0xFF) - (from >> 8 & 0xFF)) * t);
-        int blue = Math.round((from & 0xFF) + ((to & 0xFF) - (from & 0xFF)) * t);
-        return red << 16 | green << 8 | blue;
     }
 }

@@ -62,6 +62,7 @@ public final class UpgradeGlowRenderer {
     private static final String GLOW_TARGET = "glow";
     private static final String WIDE_TARGET = "wide";
     private static final String MIST_TARGET = "mist";
+    private static final String ITEM_MIST_TARGET = "item_mist";
     private static final String WORLD_DEPTH_TARGET = "world_depth";
     private static final String FINAL_RESULT = "final";
 
@@ -118,6 +119,9 @@ public final class UpgradeGlowRenderer {
     private static int chainHeight = -1;
 
     private static Phase phase = Phase.NONE;
+    private static Phase phaseBeforeWorldItem = Phase.NONE;
+    private static boolean worldItemPass;
+    private static boolean worldItemPassBefore;
     private static boolean worldRecorded;
     // Iris draws the first-person hand from inside the level pass, before the level is composited.
     // Everything recorded there has to be kept back and flushed with the matrices of that pass.
@@ -155,6 +159,10 @@ public final class UpgradeGlowRenderer {
         return postChain == null ? null : postChain.getTempTarget(MIST_TARGET);
     }
 
+    static RenderTarget itemMistTarget() {
+        return postChain == null ? null : postChain.getTempTarget(ITEM_MIST_TARGET);
+    }
+
     static RenderTarget worldDepthTarget() {
         return postChain == null ? null : postChain.getTempTarget(WORLD_DEPTH_TARGET);
     }
@@ -163,6 +171,9 @@ public final class UpgradeGlowRenderer {
 
     public static void beginFrame() {
         phase = Phase.NONE;
+        phaseBeforeWorldItem = Phase.NONE;
+        worldItemPass = false;
+        worldItemPassBefore = false;
         worldRecorded = false;
         deferredHandCaptured = false;
         deferredHandRecorded = false;
@@ -176,6 +187,7 @@ public final class UpgradeGlowRenderer {
             glowTarget().clear(Minecraft.ON_OSX);
             wideTarget().clear(Minecraft.ON_OSX);
             mistTarget().clear(Minecraft.ON_OSX);
+            itemMistTarget().clear(Minecraft.ON_OSX);
             Minecraft.getInstance().getMainRenderTarget().bindWrite(false);
             targetsNeedClear = false;
         }
@@ -199,6 +211,7 @@ public final class UpgradeGlowRenderer {
             glowTarget().copyDepthFrom(main);
             wideTarget().copyDepthFrom(main);
             mistTarget().copyDepthFrom(main);
+            itemMistTarget().copyDepthFrom(main);
             main.bindWrite(false);
 
             applyMatrices(modelViewMatrix, projectionMatrix);
@@ -231,6 +244,22 @@ public final class UpgradeGlowRenderer {
         RenderSystem.restoreProjectionMatrix();
     }
 
+    /** Marks world-space item passes (e.g. the upgrade table) that should record upgrade effects. */
+    public static void beginWorldItem() {
+        phaseBeforeWorldItem = phase;
+        worldItemPassBefore = worldItemPass;
+        worldItemPass = true;
+        if (phase == Phase.NONE && postChain != null && UpgradeRenderTypes.shadersReady()) {
+            phase = Phase.WORLD;
+        }
+    }
+
+    /** Ends a world-space item pass; the frame flush happens later at {@code AFTER_LEVEL}. */
+    public static void endWorldItem() {
+        phase = phaseBeforeWorldItem;
+        worldItemPass = worldItemPassBefore;
+    }
+
     public static void beginHand() {
         if (postChain != null && UpgradeRenderTypes.shadersReady()) {
             phase = Phase.HAND;
@@ -245,7 +274,8 @@ public final class UpgradeGlowRenderer {
         phase = Phase.NONE;
         if (postChain != null) {
             // The main depth now contains the first-person item. Copy it into the offscreen targets
-            // so the bolt glow is clipped by the item just like the direct bolt ribbons.
+            // so the bolt glow is clipped by the item just like the direct bolt ribbons. The item
+            // cloud is drawn without a depth test, so its own target is left alone.
             RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
             glowTarget().copyDepthFrom(main);
             wideTarget().copyDepthFrom(main);
@@ -298,7 +328,8 @@ public final class UpgradeGlowRenderer {
                 || context == ItemDisplayContext.FIRST_PERSON_LEFT_HAND
                 || context == ItemDisplayContext.FIRST_PERSON_RIGHT_HAND
                 || context == ItemDisplayContext.THIRD_PERSON_LEFT_HAND
-                || context == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
+                || context == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND
+                || (worldItemPass && context == ItemDisplayContext.FIXED);
     }
 
     public static void render(ItemStack stack, ItemDisplayContext context, PoseStack poseStack, BakedModel model,
@@ -312,47 +343,63 @@ public final class UpgradeGlowRenderer {
         if (IrisCompat.isShadowPass()) {
             return;
         }
-        UpgradeRenderTypes.PhaseTypes types = phaseTypesFor(context);
-        if (types == null || model.isCustomRenderer()) {
+        PhaseContext phaseContext = phaseContextFor(context);
+        if (phaseContext == null || model.isCustomRenderer()) {
             return;
         }
+        UpgradeRenderTypes.PhaseTypes types = phaseContext.types();
+        boolean flushHand = phaseContext.flushHand();
         UpgradeHelper.Category category = UpgradeHelper.getCategory(stack);
         int level = UpgradeHelper.getLevel(stack);
         if (category == UpgradeHelper.Category.NONE || level <= 0) {
             return;
         }
         Effect effect = Effect.of(level);
-        boolean hand = types.hand();
         boolean melee = category == UpgradeHelper.Category.WEAPON;
+        boolean deferredHandSpace = flushHand && phase == Phase.WORLD;
+        PoseStack.Pose pose = poseStack.last();
+        Billboard billboard = billboard(deferredHandSpace);
 
-        VertexConsumer glow = BUFFERS.get(types.glow(), hand, UpgradeEffectBuffers.SILHOUETTE);
-        VertexConsumer wideGlow = effect.wide() ? BUFFERS.get(types.wide(), hand, UpgradeEffectBuffers.SILHOUETTE) : null;
-        VertexConsumer glint = BUFFERS.get(types.glint(), hand, UpgradeEffectBuffers.GLINT);
+        VertexConsumer glow = BUFFERS.get(types.glow(), flushHand, UpgradeEffectBuffers.SILHOUETTE);
+        VertexConsumer wideGlow = effect.wide()
+                ? BUFFERS.get(types.wide(), flushHand, UpgradeEffectBuffers.SILHOUETTE) : null;
+        VertexConsumer glint = BUFFERS.get(types.glint(), flushHand, UpgradeEffectBuffers.GLINT);
         List<Vector3f> outline = effect.lightning() && !melee ? new ArrayList<>() : null;
 
-        PoseStack.Pose pose = poseStack.last();
+        // The item mist is placed from the emitted geometry, not from a model-space anchor: the
+        // pose already has the vanilla -0.5 centring applied, so item models are centred on the
+        // origin and (0.5, 0.5, 0.5) would be a corner.
+        List<Vector3f> itemPoints = UpgradeGlow.hasItemMist(level) ? new ArrayList<>() : null;
         for (BakedModel pass : model.getRenderPasses(stack, true)) {
             for (Direction direction : Direction.values()) {
                 for (BakedQuad quad : quads(pass, direction)) {
                     emit(quad, pose, glow, wideGlow, glint, effect, outline);
+                    if (itemPoints != null) {
+                        collect(pose, quad, itemPoints);
+                    }
                 }
             }
             for (BakedQuad quad : quads(pass, null)) {
                 emit(quad, pose, glow, wideGlow, glint, effect, outline);
+                if (itemPoints != null) {
+                    collect(pose, quad, itemPoints);
+                }
             }
         }
 
-        boolean deferredHandSpace = hand && phase == Phase.WORLD;
+        if (itemPoints != null && !itemPoints.isEmpty()) {
+            renderItemMist(types, pose, itemPoints, billboard, effect, flushHand, deferredHandSpace);
+        }
         if (UpgradeGlow.hasHandAura(level)) {
-            renderHandAura(types, pose, effect, hand, category == UpgradeHelper.Category.PROJECTILE,
+            renderHandAura(types, pose, effect, flushHand, category == UpgradeHelper.Category.PROJECTILE,
                     deferredHandSpace);
         }
 
         if (effect.lightning()) {
-            renderLightning(types, pose, effect, melee ? UpgradeLightning.Frame.MELEE
+            renderLightning(types, flushHand, pose, effect, melee ? UpgradeLightning.Frame.MELEE
                     : UpgradeLightning.Frame.PROJECTILE, outline == null ? List.of() : outline, stack);
         }
-        markRecorded(level, hand);
+        markRecorded(level, flushHand);
     }
 
     /**
@@ -425,11 +472,44 @@ public final class UpgradeGlowRenderer {
         return center.mul(0.25F);
     }
 
-    // ---------------------------------------------------------------- misty hand aura
+    /** Adds the transformed corners of a quad to the point cloud used to place the item mist. */
+    private static void collect(PoseStack.Pose pose, BakedQuad quad, List<Vector3f> points) {
+        int[] vertices = quad.getVertices();
+        if (vertices.length < 12) {
+            return;
+        }
+        int stride = vertices.length / 4;
+        for (int i = 0; i < 4; i++) {
+            points.add(pose.pose().transformPosition(new Vector3f(
+                    Float.intBitsToFloat(vertices[i * stride]),
+                    Float.intBitsToFloat(vertices[i * stride + 1]),
+                    Float.intBitsToFloat(vertices[i * stride + 2]))));
+        }
+    }
+
+    // ---------------------------------------------------------------- misty auras
 
     // Swords hold at the lower part of the model; bows/crossbows are gripped in the middle.
     private static final Vector3f GRIP_ANCHOR = new Vector3f(0.25F, 0.25F, 0.5F);
     private static final Vector3f MIDDLE_ANCHOR = new Vector3f(0.5F, 0.5F, 0.5F);
+    /** Fixed size of the +5 item cloud: radius ~0.7 model units, so it reaches past the item silhouette. */
+    private static final float ITEM_MIST_SIZE = 1.4F;
+    /** Slightly reduced brightness to balance the larger cloud. */
+    private static final float ITEM_MIST_BRIGHTNESS = 2.0F;
+    /** Small gap so the cloud does not z-fight with the item point it is placed in front of. */
+    private static final float ITEM_MIST_GAP = 1.0E-3F;
+
+    /** Cloud hugging the item itself; active from +5 and independent of the hand aura. */
+    private static void renderItemMist(UpgradeRenderTypes.PhaseTypes types, PoseStack.Pose pose,
+            List<Vector3f> points, Billboard billboard, Effect effect, boolean hand, boolean deferredHandSpace) {
+        Vector3f center = capturedCenter(points);
+        // Size is the length of one model unit in this pose, independent of the anchor.
+        Vector3f unit = pose.pose().transformPosition(new Vector3f(1.0F, 0.0F, 0.0F))
+                .sub(pose.pose().transformPosition(new Vector3f(0.0F, 0.0F, 0.0F)));
+        float half = Math.max(0.05F, unit.length() * ITEM_MIST_SIZE * 0.5F);
+        renderMistCloud(itemMistType(types, hand), center, half, mistColor(effect, ITEM_MIST_BRIGHTNESS), hand,
+                deferredHandSpace, effect.millis(), itemMistDepthOffset(points, center, billboard, hand));
+    }
 
     /**
      * Soft, cloudy aura around the hand holding the item. Three overlapping quads are billboarded
@@ -449,33 +529,54 @@ public final class UpgradeGlowRenderer {
     private static void renderHandAura(UpgradeRenderTypes.PhaseTypes types, Vector3f center, float half,
             Effect effect, boolean hand, boolean deferredHandSpace) {
         float progress = UpgradeGlow.handAuraProgress(effect.level());
-        float brightness = effect.glowBrightness() * (0.55F + 0.45F * progress) * 4.0F;
-        int color = FastColor.ARGB32.color(255, Math.round(effect.red() * brightness * 255.0F),
+        renderMistCloud(types.mist(), center, half, mistColor(effect, (0.55F + 0.45F * progress) * 4.0F), hand,
+                deferredHandSpace, effect.millis(), 0.0F);
+    }
+
+    private static int mistColor(Effect effect, float multiplier) {
+        float brightness = effect.glowBrightness() * multiplier;
+        return FastColor.ARGB32.color(255, Math.round(effect.red() * brightness * 255.0F),
                 Math.round(effect.green() * brightness * 255.0F),
                 Math.round(effect.blue() * brightness * 255.0F));
+    }
 
+    /** The first-person cloud is not depth tested, the world cloud is. */
+    private static RenderType itemMistType(UpgradeRenderTypes.PhaseTypes types, boolean hand) {
+        return hand ? UpgradeRenderTypes.FIRST_PERSON_ITEM_MIST : types.itemMist();
+    }
+
+    /**
+     * The world cloud is billboarded with the camera axes, so it is a plane of constant depth. It is
+     * flushed after the items and tested against their depth, which would slice the cloud wherever
+     * the item's own surface lies in front of that plane. Moving the cloud towards the camera by the
+     * item's foremost point keeps the whole cloud intact while terrain in front still occludes it.
+     *
+     * <p>The first-person cloud is drawn without a depth test, so it needs no shift.</p>
+     */
+    private static float itemMistDepthOffset(List<Vector3f> points, Vector3f center, Billboard billboard,
+            boolean hand) {
+        if (hand) {
+            return 0.0F;
+        }
+        float front = 0.0F;
+        for (Vector3f point : points) {
+            front = Math.max(front, frontOf(point, center, billboard.toCamera()));
+        }
+        return Math.max(0.0F, front) + ITEM_MIST_GAP;
+    }
+
+    /** Draws the three slowly rotating, camera-facing quads shared by both mist effects. */
+    private static void renderMistCloud(RenderType mistType, Vector3f center, float half, int color,
+            boolean hand, boolean deferredHandSpace, long millis, float depthOffset) {
         // Both phases write into a pose space that the shader rotates by the camera view. The
         // first-person pose of the vanilla renderer is pre-multiplied by the inverse camera
         // rotation, so the world-space camera axes are the correct billboard axes there.
-        Vector3f right = new Vector3f();
-        Vector3f up = new Vector3f();
-        if (deferredHandSpace) {
-            // A shader pack renders the hand without that inverse rotation, so its space is screen
-            // aligned already: the billboard axes are the ones that the recorded pose maps onto the
-            // screen axes.
-            Matrix4f inverse = new Matrix4f(DEFERRED_HAND_MODELVIEW).invert();
-            right.set(1.0F, 0.0F, 0.0F);
-            up.set(0.0F, 1.0F, 0.0F);
-            inverse.transformDirection(right);
-            inverse.transformDirection(up);
-        } else {
-            Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
-            right.set(camera.getLeftVector()).negate();
-            up.set(camera.getUpVector());
-        }
+        Billboard billboard = billboard(deferredHandSpace);
+        Vector3f right = billboard.right();
+        Vector3f up = billboard.up();
+        Vector3f cloudCenter = new Vector3f(center).fma(depthOffset, billboard.toCamera());
 
-        VertexConsumer mist = BUFFERS.get(types.mist(), hand, UpgradeEffectBuffers.SILHOUETTE);
-        long millis = effect.millis();
+        VertexConsumer mist = BUFFERS.get(mistType, hand, UpgradeEffectBuffers.SILHOUETTE);
         for (int i = 0; i < 3; i++) {
             float angle = (float) (millis * 0.00018D + i * Math.PI / 3.0D);
             float scale = (0.72F + 0.18F * i) * half;
@@ -489,8 +590,39 @@ public final class UpgradeGlowRenderer {
             u.sub(new Vector3f(right).mul(sin));
             u.mul(scale);
 
-            emitMistQuad(mist, center, r, u, color);
+            emitMistQuad(mist, cloudCenter, r, u, color);
         }
+    }
+
+    /** Camera-facing axes in the space the effects are emitted in, plus the direction towards the camera. */
+    private record Billboard(Vector3f right, Vector3f up, Vector3f toCamera) {}
+
+    private static Billboard billboard(boolean deferredHandSpace) {
+        Vector3f right = new Vector3f();
+        Vector3f up = new Vector3f();
+        if (deferredHandSpace) {
+            // A shader pack renders the hand without the inverse camera rotation, so its space is
+            // screen aligned already: the billboard axes are the ones that the recorded pose maps
+            // onto the screen axes.
+            Matrix4f inverse = new Matrix4f(DEFERRED_HAND_MODELVIEW).invert();
+            right.set(1.0F, 0.0F, 0.0F);
+            up.set(0.0F, 1.0F, 0.0F);
+            inverse.transformDirection(right);
+            inverse.transformDirection(up);
+        } else {
+            Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+            right.set(camera.getLeftVector()).negate();
+            up.set(camera.getUpVector());
+        }
+        // right x up points out of the screen, towards the camera.
+        Vector3f toCamera = new Vector3f(right).cross(up).normalize();
+        return new Billboard(right, up, toCamera);
+    }
+
+    /** How far a point lies in front of {@code center}, along the billboard normal. */
+    private static float frontOf(Vector3f point, Vector3f center, Vector3f toCamera) {
+        return (point.x - center.x) * toCamera.x + (point.y - center.y) * toCamera.y
+                + (point.z - center.z) * toCamera.z;
     }
 
     private static void emitMistQuad(VertexConsumer consumer, Vector3f center, Vector3f r, Vector3f u, int color) {
@@ -529,14 +661,15 @@ public final class UpgradeGlowRenderer {
         if (IrisCompat.isShadowPass()) {
             return original;
         }
-        UpgradeRenderTypes.PhaseTypes types = phaseTypesFor(context);
+        PhaseContext phaseContext = phaseContextFor(context);
         int level = UpgradeHelper.getLevel(stack);
-        if (types == null || !UpgradeHelper.isUpgradable(stack) || level <= 0) {
+        if (phaseContext == null || !UpgradeHelper.isUpgradable(stack) || level <= 0) {
             return original;
         }
         // The item origin, used to tell the grip end of the model from the tip.
         Vector3f origin = poseStack.last().pose().transformPosition(new Vector3f(0.5F, 0.5F, 0.5F));
-        activeCapture = new CustomCapture(original, types, Effect.of(level), stack, origin);
+        activeCapture = new CustomCapture(original, phaseContext.types(), phaseContext.flushHand(), Effect.of(level),
+                stack, origin);
         return activeCapture;
     }
 
@@ -547,6 +680,9 @@ public final class UpgradeGlowRenderer {
         if (capture == null || !capture.recorded) {
             return;
         }
+        if (UpgradeGlow.hasItemMist(capture.effect.level())) {
+            renderCapturedItemMist(capture);
+        }
         if (UpgradeGlow.hasHandAura(capture.effect.level())) {
             renderCapturedHandAura(capture);
         }
@@ -554,37 +690,70 @@ public final class UpgradeGlowRenderer {
             UpgradeLightning.Frame frame = UpgradeLightning.Frame.fromPoints(capture.points, capture.origin);
             if (frame != null) {
                 // Captured vertices are already in view space, so no extra pose is applied.
-                renderLightning(capture.types, new PoseStack().last(), capture.effect, frame, List.of(),
-                        capture.stack);
+                renderLightning(capture.types, capture.flushHand, new PoseStack().last(), capture.effect, frame,
+                        List.of(), capture.stack);
             }
         }
-        markRecorded(capture.effect.level(), capture.types.hand());
+        markRecorded(capture.effect.level(), capture.flushHand);
     }
 
-    /** Mist anchored at the centre of the geometry a custom renderer produced. */
-    private static void renderCapturedHandAura(CustomCapture capture) {
-        if (capture.points.isEmpty()) {
+    /** Item cloud anchored at the centre of the geometry a custom renderer produced. */
+    private static void renderCapturedItemMist(CustomCapture capture) {
+        Vector3f center = capturedCenter(capture.points);
+        if (center == null) {
             return;
         }
+        boolean deferredHandSpace = capture.flushHand && phase == Phase.WORLD;
+        Billboard billboard = billboard(deferredHandSpace);
+        float half = Math.max(0.05F, capturedRadius(capture.points, center) * ITEM_MIST_SIZE
+                * customSizeFactor(capture));
+        renderMistCloud(itemMistType(capture.types, capture.flushHand), center, half,
+                mistColor(capture.effect, ITEM_MIST_BRIGHTNESS), capture.flushHand, deferredHandSpace,
+                capture.effect.millis(),
+                itemMistDepthOffset(capture.points, center, billboard, capture.flushHand));
+    }
+
+    /** Hand aura anchored at the centre of the geometry a custom renderer produced. */
+    private static void renderCapturedHandAura(CustomCapture capture) {
+        Vector3f center = capturedCenter(capture.points);
+        if (center == null) {
+            return;
+        }
+        float half = Math.max(0.05F, capturedRadius(capture.points, center) * 1.6F / 3.0F
+                * customSizeFactor(capture));
+        renderHandAura(capture.types, center, half, capture.effect, capture.flushHand,
+                capture.flushHand && phase == Phase.WORLD);
+    }
+
+    private static Vector3f capturedCenter(List<Vector3f> points) {
+        if (points.isEmpty()) {
+            return null;
+        }
         Vector3f center = new Vector3f();
-        for (Vector3f point : capture.points) {
+        for (Vector3f point : points) {
             center.add(point);
         }
-        center.mul(1.0F / capture.points.size());
+        return center.mul(1.0F / points.size());
+    }
+
+    private static float capturedRadius(List<Vector3f> points, Vector3f center) {
         float radius = 0.0F;
-        for (Vector3f point : capture.points) {
+        for (Vector3f point : points) {
             radius = Math.max(radius, center.distance(point));
         }
-        // The trident model is much larger than a sword, so its aura needs a smaller factor.
-        float sizeFactor = capture.stack.is(Items.TRIDENT) ? 0.5F : 1.0F;
-        renderHandAura(capture.types, center, Math.max(0.05F, radius * 1.6F / 3.0F * sizeFactor), capture.effect,
-                capture.types.hand(), capture.types.hand() && phase == Phase.WORLD);
+        return radius;
+    }
+
+    /** The trident model is much larger than a sword, so both mist effects need a smaller factor. */
+    private static float customSizeFactor(CustomCapture capture) {
+        return capture.stack.is(Items.TRIDENT) ? 0.5F : 1.0F;
     }
 
     /** Buffer source that mirrors entity-format geometry into the glow, wide and glint buffers. */
     private static final class CustomCapture implements MultiBufferSource {
         private final MultiBufferSource delegate;
         private final UpgradeRenderTypes.PhaseTypes types;
+        private final boolean flushHand;
         private final Effect effect;
         private final ItemStack stack;
         private final Vector3f origin;
@@ -592,10 +761,11 @@ public final class UpgradeGlowRenderer {
         private final Map<RenderType, VertexConsumer> wrapped = new HashMap<>();
         private boolean recorded;
 
-        private CustomCapture(MultiBufferSource delegate, UpgradeRenderTypes.PhaseTypes types, Effect effect,
-                ItemStack stack, Vector3f origin) {
+        private CustomCapture(MultiBufferSource delegate, UpgradeRenderTypes.PhaseTypes types, boolean flushHand,
+                Effect effect, ItemStack stack, Vector3f origin) {
             this.delegate = delegate;
             this.types = types;
+            this.flushHand = flushHand;
             this.effect = effect;
             this.stack = stack;
             this.origin = origin;
@@ -621,18 +791,17 @@ public final class UpgradeGlowRenderer {
         }
 
         private VertexConsumer createMirror(ResourceLocation texture) {
-            boolean hand = types.hand();
-            UpgradeRenderTypes.TexturedTypes textured = UpgradeRenderTypes.textured(hand, texture);
+            UpgradeRenderTypes.TexturedTypes textured = UpgradeRenderTypes.textured(false, texture);
             float glow = effect.glowBrightness();
             float glint = effect.glintBrightness();
             List<VertexConsumer> mirrors = new ArrayList<>();
-            mirrors.add(new RecolorConsumer(BUFFERS.get(textured.glow(), hand, UpgradeEffectBuffers.SILHOUETTE),
+            mirrors.add(new RecolorConsumer(BUFFERS.get(textured.glow(), flushHand, UpgradeEffectBuffers.SILHOUETTE),
                     effect, glow, points));
             if (effect.wide()) {
-                mirrors.add(new RecolorConsumer(BUFFERS.get(textured.wide(), hand, UpgradeEffectBuffers.SILHOUETTE),
-                        effect, glow, null));
+                mirrors.add(new RecolorConsumer(
+                        BUFFERS.get(textured.wide(), flushHand, UpgradeEffectBuffers.SILHOUETTE), effect, glow, null));
             }
-            mirrors.add(new RecolorConsumer(BUFFERS.get(textured.glint(), hand, UpgradeEffectBuffers.GLINT),
+            mirrors.add(new RecolorConsumer(BUFFERS.get(textured.glint(), flushHand, UpgradeEffectBuffers.GLINT),
                     effect, glint, null));
             return mirrors.size() == 1 ? mirrors.getFirst()
                     : VertexMultiConsumer.create(mirrors.toArray(VertexConsumer[]::new));
@@ -744,17 +913,16 @@ public final class UpgradeGlowRenderer {
 
     // ---------------------------------------------------------------- shared
 
-    private static void renderLightning(UpgradeRenderTypes.PhaseTypes types, PoseStack.Pose pose, Effect effect,
-            UpgradeLightning.Frame frame, List<Vector3f> outline, ItemStack stack) {
-        boolean hand = types.hand();
-        UpgradeLightning.render(pose, BUFFERS.get(types.bolt(), hand, UpgradeEffectBuffers.BOLT),
-                BUFFERS.get(types.boltGlow(), hand, UpgradeEffectBuffers.SILHOUETTE), effect.level(), effect.color(),
-                frame, outline, System.identityHashCode(stack), effect.millis());
+    private static void renderLightning(UpgradeRenderTypes.PhaseTypes types, boolean flushHand, PoseStack.Pose pose,
+            Effect effect, UpgradeLightning.Frame frame, List<Vector3f> outline, ItemStack stack) {
+        UpgradeLightning.render(pose, BUFFERS.get(types.bolt(), flushHand, UpgradeEffectBuffers.BOLT),
+                BUFFERS.get(types.boltGlow(), flushHand, UpgradeEffectBuffers.SILHOUETTE), effect.level(),
+                effect.color(), frame, outline, System.identityHashCode(stack), effect.millis());
     }
 
-    private static void markRecorded(int level, boolean hand) {
+    private static void markRecorded(int level, boolean flushHand) {
         if (phase == Phase.WORLD) {
-            if (hand) {
+            if (flushHand) {
                 deferredHandRecorded = true;
             } else {
                 worldRecorded = true;
@@ -764,20 +932,32 @@ public final class UpgradeGlowRenderer {
         maxLevelThisFrame = Math.max(maxLevelThisFrame, level);
     }
 
-    private static UpgradeRenderTypes.PhaseTypes phaseTypesFor(ItemDisplayContext context) {
-        if (phase == Phase.WORLD && (context == ItemDisplayContext.THIRD_PERSON_LEFT_HAND
-                || context == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND)) {
-            return UpgradeRenderTypes.WORLD;
-        }
-        if ((phase == Phase.HAND || phase == Phase.WORLD) && (context == ItemDisplayContext.FIRST_PERSON_LEFT_HAND
-                || context == ItemDisplayContext.FIRST_PERSON_RIGHT_HAND)) {
-            // A shader pack draws the first-person hand from inside the level pass, while the world
-            // phase is still active, so that geometry is recorded as hand geometry but cannot be
-            // flushed right away: the pack composites the level afterwards and would overwrite it.
-            if (phase == Phase.WORLD) {
-                captureDeferredHandState();
+    private record PhaseContext(UpgradeRenderTypes.PhaseTypes types, boolean flushHand) {}
+
+    private static PhaseContext phaseContextFor(ItemDisplayContext context) {
+        if (phase == Phase.WORLD) {
+            if (context == ItemDisplayContext.THIRD_PERSON_LEFT_HAND
+                    || context == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND
+                    || (worldItemPass && context == ItemDisplayContext.FIXED)) {
+                return new PhaseContext(UpgradeRenderTypes.WORLD, false);
             }
-            return UpgradeRenderTypes.HAND;
+            if (context == ItemDisplayContext.FIRST_PERSON_LEFT_HAND
+                    || context == ItemDisplayContext.FIRST_PERSON_RIGHT_HAND) {
+                // A shader pack draws the first-person hand from inside the level pass, while the world
+                // phase is still active, so that geometry is recorded as hand geometry but cannot be
+                // flushed right away: the pack composites the level afterwards and would overwrite it.
+                captureDeferredHandState();
+                return new PhaseContext(UpgradeRenderTypes.WORLD, true);
+            }
+            return null;
+        }
+        if (phase == Phase.HAND) {
+            if (context == ItemDisplayContext.FIRST_PERSON_LEFT_HAND
+                    || context == ItemDisplayContext.FIRST_PERSON_RIGHT_HAND) {
+                // Use world visuals so first person looks like third person, but flush in the hand pass.
+                return new PhaseContext(UpgradeRenderTypes.WORLD, true);
+            }
+            return null;
         }
         return null;
     }

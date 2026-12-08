@@ -5,6 +5,7 @@
         "halo",
         "wide",
         "mist",
+        "item_mist",
         "world_depth",
         "final"
     ],
@@ -131,6 +132,47 @@
             ]
         },
         {
+            "name": "himmelsstein:upgrade_glow_blur",
+            "intarget": "item_mist",
+            "outtarget": "swap",
+            "use_linear_filter": true,
+            "uniforms": [
+                { "name": "BlurDir", "values": [ 1.0, 0.0 ] },
+                { "name": "RadiusMultiplier", "values": [ 0.67 ] }
+            ]
+        },
+        {
+            "name": "himmelsstein:upgrade_glow_blur",
+            "intarget": "swap",
+            "outtarget": "item_mist",
+            "use_linear_filter": true,
+            "uniforms": [
+                { "name": "BlurDir", "values": [ 0.0, 1.0 ] },
+                { "name": "RadiusMultiplier", "values": [ 0.67 ] }
+            ]
+        },
+        {
+            "name": "himmelsstein:upgrade_glow_blur",
+            "intarget": "item_mist",
+            "outtarget": "swap",
+            "use_linear_filter": true,
+            "uniforms": [
+                { "name": "BlurDir", "values": [ 1.0, 0.0 ] },
+                { "name": "RadiusMultiplier", "values": [ 0.33 ] }
+            ]
+        },
+        {
+            "name": "himmelsstein:upgrade_glow_blur",
+            "intarget": "swap",
+            "outtarget": "item_mist",
+            "use_linear_filter": true,
+            "uniforms": [
+                { "name": "BlurDir", "values": [ 0.0, 1.0 ] },
+                { "name": "RadiusMultiplier", "values": [ 0.33 ] },
+                { "name": "Gain", "values": [ 0.8 ] }
+            ]
+        },
+        {
             "name": "himmelsstein:upgrade_mist_mask",
             "intarget": "mist",
             "outtarget": "swap",
@@ -147,6 +189,7 @@
             "auxtargets": [
                 { "name": "WideSampler", "id": "wide" },
                 { "name": "MistSampler", "id": "swap" },
+                { "name": "ItemMistSampler", "id": "item_mist" },
                 { "name": "WorldDepth", "id": "world_depth:depth" },
                 { "name": "ScreenDepth", "id": "minecraft:main:depth" }
             ]

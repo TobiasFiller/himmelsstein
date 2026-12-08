@@ -3,6 +3,7 @@
 uniform sampler2D DiffuseSampler;
 uniform sampler2D WideSampler;
 uniform sampler2D MistSampler;
+uniform sampler2D ItemMistSampler;
 uniform sampler2D WorldDepth;
 uniform sampler2D ScreenDepth;
 
@@ -21,5 +22,8 @@ void main() {
     vec3 color = texture(DiffuseSampler, texCoord).rgb
             + texture(WideSampler, texCoord).rgb
             + texture(MistSampler, texCoord).rgb;
-    fragColor = vec4(color * visible, 1.0);
+    // The item cloud is deliberately unmasked so it can wrap around the held item. In first person
+    // it is drawn without a depth test; in the world it is shifted in front of the item's depth.
+    vec3 itemMist = texture(ItemMistSampler, texCoord).rgb;
+    fragColor = vec4(color * visible + itemMist, 1.0);
 }

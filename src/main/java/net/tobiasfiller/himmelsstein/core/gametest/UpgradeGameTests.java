@@ -318,15 +318,16 @@ public final class UpgradeGameTests {
     // ---------------------------------------------------------------- M6 glow aura
 
     @GameTest(template = "empty")
-    public static void glowColorBlendsBetweenAnchors(GameTestHelper helper) {
+    public static void glowColorUsesFixedBands(GameTestHelper helper) {
         helper.assertTrue(UpgradeGlow.color(0) == 0 && UpgradeGlow.intensity(0) == 0.0F,
                 "+0 must not glow");
 
         int[][] expectedColors = {
-                {1, 0xFFFFFF}, {6, 0xFFFF55}, {11, 0xFFAA00}, {16, 0xFF5555}, {21, 0xFF55FF},
-                {26, 0xFFD700}, {30, 0xFFD700},
-                {3, 0xFFFFBB}, // 40 % from white to yellow
-                {8, 0xFFDD33}  // 40 % from yellow to orange
+                {1, 0xF8F8FF}, {3, 0xF8F8FF}, {6, 0xF8F8FF},
+                {7, 0x5555FF}, {10, 0x5555FF}, {12, 0x5555FF},
+                {13, 0xFF55FF}, {15, 0xFF55FF}, {18, 0xFF55FF},
+                {19, 0xFF3333}, {22, 0xFF3333}, {24, 0xFF3333},
+                {25, 0xFFD700}, {30, 0xFFD700}
         };
         for (int[] entry : expectedColors) {
             helper.assertTrue(UpgradeGlow.color(entry[0]) == entry[1],
@@ -360,14 +361,22 @@ public final class UpgradeGameTests {
 
     @GameTest(template = "empty")
     public static void glowEffectsUnlockAtTheirLevels(GameTestHelper helper) {
-        helper.assertFalse(UpgradeGlow.hasWideAura(4), "+4 must not have the wide aura");
-        helper.assertTrue(UpgradeGlow.hasWideAura(5), "+5 must have the wide aura");
+        helper.assertFalse(UpgradeGlow.hasWideAura(0), "+0 must not have the wide aura");
+        helper.assertTrue(UpgradeGlow.hasWideAura(1), "+1 must have the wide aura");
+        helper.assertTrue(UpgradeGlow.hasWideAura(4), "+4 must have the wide aura");
+        helper.assertFalse(UpgradeGlow.hasItemMist(4), "+4 must not have the item mist");
+        helper.assertTrue(UpgradeGlow.hasItemMist(5), "+5 must have the item mist");
+        helper.assertTrue(UpgradeGlow.hasItemMist(9) && UpgradeGlow.hasItemMist(10),
+                "The item mist must stay visible when the hand aura starts at +10");
+        helper.assertFalse(UpgradeGlow.hasHandAura(9), "+9 must not have the hand aura");
+        helper.assertTrue(UpgradeGlow.hasHandAura(10), "+10 must have the hand aura");
         helper.assertFalse(UpgradeGlow.hasHandleLightning(14), "+14 must not have handle lightning");
         helper.assertTrue(UpgradeGlow.hasHandleLightning(15), "+15 must have handle lightning");
         helper.assertFalse(UpgradeGlow.hasBladeLightning(19), "+19 must not have blade lightning");
         helper.assertTrue(UpgradeGlow.hasBladeLightning(20), "+20 must have blade lightning");
         helper.assertTrue(UpgradeGlow.hasBladeLightning(30) && UpgradeGlow.hasHandleLightning(30)
-                && UpgradeGlow.hasWideAura(30), "+30 must have every effect");
+                && UpgradeGlow.hasWideAura(30) && UpgradeGlow.hasItemMist(30) && UpgradeGlow.hasHandAura(30),
+                "+30 must have every effect");
 
         helper.succeed();
     }
